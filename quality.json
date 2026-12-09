@@ -48,6 +48,7 @@
         "tests/test_releases.py::ReleaseTests.test_publish_compare_and_swap_and_noop_generation",
         "tests/test_releases.py::ReleaseTests.test_rollback_preserves_current_withdrawals_and_record_values",
         "tests/test_releases.py::ReleaseTests.test_publication_checksum_detects_storage_divergence",
+        "tests/test_releases.py::ReleaseTests.test_raw_digest_matches_parsed_checksum",
         "tests/test_releases.py::ReleaseTests.test_republication_indexes_the_mutated_document_only_for_new_release",
         "tests/test_deltas.py::DeltaTests.test_page_bounds_do_not_move_with_new_writes",
         "tests/test_deltas.py::DeltaTests.test_page_exposes_sequences_and_tombstones",
@@ -101,8 +102,10 @@
       "paths": [
         "app/service.py",
         "app/search.py",
+        "app/snapshots.py",
         "app/domain/contracts.py",
         "app/domain/engine.py",
+        "app/domain/languages.py",
         "app/domain/scheduling.py",
         "app/domain/workflow.py"
       ],
@@ -113,7 +116,16 @@
         "tests/test_domain.py::VolunteersTests.test_confirmed_only_blocks_overlap_and_cancel_unblocks",
         "tests/test_domain.py::VolunteersTests.test_second_id_overlapping_approval_rechecked",
         "tests/test_domain.py::VolunteersTests.test_availability_reports_affected_assignments",
-        "tests/test_domain.py::VolunteersTests.test_invalid_clock_rejected"
+        "tests/test_domain.py::VolunteersTests.test_invalid_clock_rejected",
+        "tests/test_languages.py::InterpretationTests.test_alias_spellings_describe_the_same_ability",
+        "tests/test_languages.py::InterpretationTests.test_duplicate_spellings_count_once",
+        "tests/test_languages.py::InterpretationTests.test_resynced_record_keeps_the_same_ability",
+        "tests/test_languages.py::InterpretationTests.test_one_more_reception_language_enters_the_list",
+        "tests/test_languages.py::InterpretationTests.test_review_uses_the_same_language_count_as_search",
+        "tests/test_languages.py::SyncTests.test_sync_retries_and_alias_rewrites_keep_the_same_list",
+        "tests/test_languages.py::SyncTests.test_rollback_restores_the_same_list_interpretation",
+        "tests/test_languages.py::SyncTests.test_concurrent_search_and_sync_retries",
+        "tests/test_languages.py::SyncTests.test_search_detects_snapshot_divergence"
       ]
     }
   ],
@@ -153,6 +165,18 @@
     {
       "risk": "游标翻页期间的新变化打乱当前批次复核",
       "test": "tests/test_deltas.py::DeltaTests.test_page_bounds_do_not_move_with_new_writes"
+    },
+    {
+      "risk": "语言写法或同步重放改变能力解释，重复填报者排在真实多语者之前",
+      "test": "tests/test_languages.py::SyncTests.test_sync_retries_and_alias_rewrites_keep_the_same_list"
+    },
+    {
+      "risk": "名单首位送审时被按另一种语言数退回",
+      "test": "tests/test_languages.py::InterpretationTests.test_review_uses_the_same_language_count_as_search"
+    },
+    {
+      "risk": "并发检索与同步重试后回滚，名单解释发生漂移",
+      "test": "tests/test_languages.py::SyncTests.test_concurrent_search_and_sync_retries"
     }
   ]
 }

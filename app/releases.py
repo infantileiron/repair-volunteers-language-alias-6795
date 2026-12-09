@@ -1,5 +1,5 @@
 from app.errors import Conflict, Missing
-from app.inventory import change_number, rows_at_head, snapshot_digest
+from app.inventory import change_number, raw_digest, rows_at_head, snapshot_digest
 from app.jsoncodec import dump, integer, load
 from app.policies import get
 from app.postings import build
@@ -36,11 +36,21 @@ def materialized(db, generation):
         "SELECT * FROM release_documents WHERE generation=? ORDER BY document_id", (generation,))]
 
 
-def checked_snapshot(db, release):
-    rows = materialized(db, release["generation"])
-    if snapshot_digest(rows) != release["checksum"]:
+def raw_materialized(db, generation):
+    return [(row["document_id"], row["sequence"], row["body"]) for row in db.execute(
+        "SELECT * FROM release_documents WHERE generation=? ORDER BY document_id", (generation,))]
+
+
+def verify(db, release):
+    """读取发布快照的原始存储行并校验 checksum，不一致时拒绝服务。"""
+    raw = raw_materialized(db, release["generation"])
+    if raw_digest(raw) != release["checksum"]:
         raise Conflict("Published snapshot does not match its checksum")
-    return rows
+    return raw
+
+
+def checked_snapshot(db, release):
+    return [(key, sequence, load(body)) for key, sequence, body in verify(db, release)]
 
 
 def publish(db, revision, expected, actor, reason="publish", target=None):

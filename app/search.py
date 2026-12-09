@@ -1,10 +1,13 @@
+import json
+
 from app.domain.contracts import DEMOS
 from app.domain.engine import evaluate
+from app.domain.languages import distinct
 from app.errors import BusinessError, Missing
 from app.jsoncodec import dump, object_value
 from app.policies import get
 from app.postings import lookup
-from app.releases import active, checked_snapshot
+from app.releases import active, verify
 
 
 def context_for(actor, current, query):
@@ -15,12 +18,12 @@ def context_for(actor, current, query):
     return context
 
 
-def execute(query, rows, policy, context):
+def execute(query, rows, policy, context, interpreted=None):
     query = object_value(query, "query")
     if sum(len(str(key)) for key in query) > 1500 or len(dump(query).encode("utf-8")) > 16000:
         raise BusinessError("Query exceeds its size limit")
     try:
-        result = object_value(evaluate(query, rows, policy, context), "result")
+        result = object_value(evaluate(query, rows, policy, context, interpreted), "result")
         items = result.get("items")
         if not isinstance(items, list) or any(not isinstance(item, dict) or
              not isinstance(item.get("id"), str) or not item["id"] for item in items):
@@ -31,18 +34,39 @@ def execute(query, rows, policy, context):
     return result
 
 
-def live_search(db, query, actor):
+def verified_rows(db, release, snapshots=None):
+    """本次查询使用的发布快照：(档案正文列表, 对应的语言解释列表)。
+
+    快照从存储载入时先校验 checksum 再解析；校验过的不可变内容按
+    (generation, checksum) 缓存，命中时不再重复读取六万份档案。语言解释在
+    载入时一次性算好，与检索、派班复核共用同一套规范化规则。
+    """
+    key = (release["generation"], release["checksum"])
+    cached = snapshots.get(key) if snapshots is not None else None
+    if cached is not None:
+        return cached
+    raw = verify(db, release)
+    bodies = [json.loads(body) for _, _, body in raw]
+    interpreted = [distinct(body.get("languages")) if body.get("kind") == "volunteer" else None
+                   for body in bodies]
+    snapshot = (bodies, interpreted)
+    if snapshots is not None:
+        snapshots.put(key, snapshot)
+    return snapshot
+
+
+def live_search(db, query, actor, snapshots=None):
     query = object_value(query, "query")
     current = active(db)
     if current is None:
         raise Missing("Publish a catalog before searching")
-    rows = checked_snapshot(db, current)
+    bodies, interpreted = verified_rows(db, current, snapshots)
     policy = get(db, current["revision"])
     context = context_for(actor, current, query)
     label = query.get("text", "") or ""
     if isinstance(label, str):
         context["lexical_ids"] = lookup(db, current["generation"], label)
-    result = execute(query, [body for _, _, body in rows], policy, context)
+    result = execute(query, bodies, policy, context, interpreted)
     return {**result, "generation": current["generation"], "revision": current["revision"],
             "snapshot": current["checksum"]}
 

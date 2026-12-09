@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+import hashlib
 import re
 
 from app.errors import BusinessError
@@ -71,3 +72,15 @@ def change_number(db):
 
 def snapshot_digest(records):
     return digest([[key, sequence, body] for key, sequence, body in records])
+
+
+def raw_digest(rows):
+    """直接由存储行 (id, sequence, body) 计算快照校验值，不必先解析每条记录。
+
+    存储的 body 都是 dump 产生的规范 JSON，因此结果与 snapshot_digest 作用于
+    解析后的行完全一致；六万份档案时这能把每次查询的完整性校验从重新解码
+    全部记录变为一次线性哈希。
+    """
+    frames = ["[" + dump(key) + "," + str(sequence) + "," + body + "]"
+              for key, sequence, body in rows]
+    return hashlib.sha256(("[" + ",".join(frames) + "]").encode("utf-8")).hexdigest()

@@ -1,4 +1,4 @@
-from app import releases
+from app import inventory, releases
 from app.domain.contracts import RECORDS
 from app.errors import Conflict
 from app.inventory import ingest
@@ -50,6 +50,15 @@ class ReleaseTests(CatalogCase):
             db.execute("UPDATE release_documents SET sequence=sequence+1 WHERE generation=?", (generation,))
         with self.assertRaisesRegex(Conflict, "checksum"):
             self.snapshot(generation)
+
+    def test_raw_digest_matches_parsed_checksum(self):
+        generation = self.seed()
+        with self.catalog.store.transaction() as db:
+            release = releases.get_release(db, generation)
+            raw = releases.raw_materialized(db, generation)
+            parsed = releases.materialized(db, generation)
+            self.assertEqual(inventory.raw_digest(raw), inventory.snapshot_digest(parsed))
+            self.assertEqual(inventory.raw_digest(raw), release["checksum"])
 
     def test_republication_indexes_the_mutated_document_only_for_new_release(self):
         ids = ["one", "two"]

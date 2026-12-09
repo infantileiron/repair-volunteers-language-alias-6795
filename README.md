@@ -26,6 +26,13 @@ python3 -m unittest
 - 08:45 发布员复核，锁定该义工重叠时段
 - 09:00 接到取消后撤销派班，回看重新计算的候选名单
 
+## 语言能力解释
+
+- 粤语、cantonese、yue 等写法归一为同一门接待语言（见 `app/domain/languages.py` 的别名表）；未登记的写法按归一化字符串去重。
+- 同一档案里重复或互为别名的语言项只算一门，同步重放与写法变化不改变能力解释；真正多会一门接待语言的人才会提高语言分。
+- 检索、派班申请与复核共用同一份解释：名单首位送审不会因另一种语言数被退回。
+- 已发布快照按 (generation, checksum) 缓存解析结果与语言解释；快照从存储载入时先校验 checksum。六万份档案下前二十名查询低于 300 毫秒，设 `CATALOG_BENCH=1 python3 -m unittest tests.test_performance` 可复现基准。
+
 ## HTTP 服务
 
 设置三个不同的 CATALOG_*_TOKEN 后运行 `python3 -m app serve --seed`。使用 Docker 时，也可运行 `docker compose up --build`。默认绑定同机的 8000 端口。

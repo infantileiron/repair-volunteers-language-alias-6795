@@ -4,15 +4,35 @@ from app.db import Store
 from app.domain.contracts import COMMANDS, DEMOS, OTHER_POLICY, POLICY, PROFILE, RECORDS
 from app.errors import BusinessError
 from app.jsoncodec import integer, object_value
+import gc
 import platform
 from app.mutations import operate
-from app.search import live_search
+from app.search import live_search, verified_rows
+from app.snapshots import SnapshotCache
 
 
 class CatalogService:
     def __init__(self, database):
         self.store = Store(database)
         self.store.initialize()
+        self.snapshots = SnapshotCache()
+        # 缓存的发布快照包含数十万个长生命周期对象；默认分代阈值会让每次查询
+        # 都反复扫描它们，造成前二十名耗时抖动。提高阈值后垃圾回收仍然进行，
+        # 只是不再把全堆扫描摊到每次查询上。
+        gc.set_threshold(50000, 50, 50)
+
+    def _warm_snapshots(self):
+        # 发布后预先解析快照，让新版本的前二十名查询不必承担首次解析成本；
+        # 顺带回收发布过程产生的临时对象，避免首次查询承担整堆扫描。
+        # 仅是优化：失败时留待下一次查询自行校验并按需解析。
+        try:
+            with self.store.transaction() as db:
+                current = releases.active(db)
+                if current is not None:
+                    verified_rows(db, current, self.snapshots)
+            gc.collect()
+        except Exception:
+            pass
 
     def seed(self):
         with self.store.transaction(write=True) as db:
@@ -24,7 +44,8 @@ class CatalogService:
             alternate = policies.stage(db, OTHER_POLICY, "seed")["revision"]
             release = releases.publish(db, revision, 0, "seed", "seed")
             journal.append(db, "seed", "seed", release["generation"], {"alternate_revision": alternate})
-            return {"created": True, **release}
+        self._warm_snapshots()
+        return {"created": True, **release}
 
     def profile(self):
         return {**PROFILE, "operations": COMMANDS, "sample_queries": [item[0] for item in DEMOS]}
@@ -46,7 +67,7 @@ class CatalogService:
         if type(observe) is not bool:
             raise BusinessError("observe must be boolean")
         with self.store.transaction(write=observe) as db:
-            result = live_search(db, query, actor)
+            result = live_search(db, query, actor, self.snapshots)
             if observe:
                 result["impression_id"] = feedback.expose(db, actor.name, result["generation"], result)
             return result
@@ -103,7 +124,10 @@ class CatalogService:
                 journal.append(db, actor.name, action, current["generation"] if current else None,
                                {"result": {name: item for name, item in output.items() if name != "response"}})
                 return output
-            return journal.once(db, actor.name, key, action, body, apply)
+            output = journal.once(db, actor.name, key, action, body, apply)
+        if action in {"publish", "rollback", "operate"}:
+            self._warm_snapshots()
+        return output
 
     def demo(self):
         self.seed()
